@@ -726,20 +726,23 @@ class MistakeAnalyzer:
             print(f"\n  💡 {record['explanation']}")
         print(rule)
 
-    def browse_mistakes(self) -> None:
+    def browse_mistakes(self, show_wrong: bool = False) -> None:
         """
         Show the logged mistakes of one module, chosen by subject and module.
 
         The subjects and the modules that have mistakes are offered in curriculum
         order, each with the number of questions it holds; every question of the
         chosen module is then shown in full.
+
+        With show_wrong the answer that was given wrong is shown as well, so
+        the trap that was taken comes back into sight.
         """
         try:
-            self._browse_mistakes()
+            self._browse_mistakes(show_wrong)
         except (KeyboardInterrupt, EOFError):
             print("\n  (cancelled)")
 
-    def _browse_mistakes(self) -> None:
+    def _browse_mistakes(self, show_wrong: bool = False) -> None:
         """The picker of browse_mistakes, separated so Ctrl+C can be caught."""
         groups = self._mistake_groups()
         if not groups:
@@ -784,14 +787,17 @@ class MistakeAnalyzer:
         module = module_names[index]
 
         # Only the questions of the chosen module are loaded
-        self.print_module_mistakes(subject, module)
+        self.print_module_mistakes(subject, module, show_wrong=show_wrong)
 
-    def print_module_mistakes(self, subject: str, module: str) -> None:
+    def print_module_mistakes(
+        self, subject: str, module: str, show_wrong: bool = False
+    ) -> None:
         """
         Print every question of one module that is logged as a mistake.
 
         This is the view of the mistake browser: the questions of a module, one
-        after the other. Only the correct answer is marked.
+        after the other. Only the correct answer is marked, unless the reader
+        asks for the answers that were given wrong as well.
         """
         records = self._module_records(subject, module)
         if not records:
@@ -805,7 +811,7 @@ class MistakeAnalyzer:
         for record in records:
             # While browsing, only the correct answer is marked: the point is
             # to read the question again, not to look at the old mistake.
-            self.print_mistake(record, show_wrong=False)
+            self.print_mistake(record, show_wrong=show_wrong)
             print()
 
     def print_mistake_breakdown(self) -> None:

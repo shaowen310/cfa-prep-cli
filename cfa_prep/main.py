@@ -14,6 +14,7 @@ from typing import Protocol, cast
 from .baii_calculator import run_repl as run_baii_repl
 from .curriculum import Curriculum
 from .flashcard_generator import FlashcardGenerator
+from .import_mistakes import format_report, import_review
 from .ips_builder import IPSBuilder
 from .mistake_analyzer import MistakeAnalyzer
 from .progress_tracker import ProgressTracker
@@ -55,6 +56,10 @@ class CLIArgs(Protocol):
     merge_duplicates: bool
     check_duplicates: bool
     undo: bool
+    import_file: str | None
+    subject: str | None
+    module: str | None
+    show_wrong: bool
     remove: bool
     update: bool
     type: str | None
@@ -258,13 +263,14 @@ def cmd_search(args: CLIArgs) -> None:
         print()
 
     # The original entry of a result can be shown on its own
+    show_wrong = getattr(args, "show_wrong", False)
     if args.detail is not None:
-        _show_result(hits, args.detail)
+        _show_result(hits, args.detail, show_wrong)
         return
-    _browse_results(hits)
+    _browse_results(hits, show_wrong)
 
 
-def _show_result(hits: list[SearchHit], number: int) -> None:
+def _show_result(hits: list[SearchHit], number: int, show_wrong: bool = False) -> None:
     """Show the original entry of the result with that number."""
     index = number - 1
     if index < 0 or index >= len(hits):
@@ -274,10 +280,10 @@ def _show_result(hits: list[SearchHit], number: int) -> None:
     if record is None:
         print("  (this result has no original data)")
         return
-    print_hit_record(record)
+    print_hit_record(record, show_wrong=show_wrong)
 
 
-def _show_module(hits: list[SearchHit], number: int) -> None:
+def _show_module(hits: list[SearchHit], number: int, show_wrong: bool = False) -> None:
     """Show every logged question of the module the result belongs to."""
     index = number - 1
     if index < 0 or index >= len(hits):
@@ -291,10 +297,10 @@ def _show_module(hits: list[SearchHit], number: int) -> None:
         print("  (this result does not belong to a module of the mistake log)")
         return
     # The view of the mistake browser, straight at the module of the hit
-    MistakeAnalyzer().print_module_mistakes(subject, module)
+    MistakeAnalyzer().print_module_mistakes(subject, module, show_wrong=show_wrong)
 
 
-def _browse_results(hits: list[SearchHit]) -> None:
+def _browse_results(hits: list[SearchHit], show_wrong: bool = False) -> None:
     """
     Let the reader pick a result and show the original entry behind it.
 
@@ -319,7 +325,7 @@ def _browse_results(hits: list[SearchHit]) -> None:
         if not choice:
             return
         if choice.lower() == "m" and last:
-            _show_module(hits, last)
+            _show_module(hits, last, show_wrong)
             continue
         if not choice.isdigit():
             print(
@@ -328,7 +334,7 @@ def _browse_results(hits: list[SearchHit]) -> None:
             )
             continue
         last = int(choice)
-        _show_result(hits, last)
+        _show_result(hits, last, show_wrong)
         print(
             "\n  Type the number of another result, 'm' for the module of the last"
             + " one, or press Enter to quit:"
@@ -424,14 +430,50 @@ def cmd_stats(args: CLIArgs) -> None:
     print("  💡 Review the weak topics: cfa-prep quiz")
 
 
+def cmd_mistake_import(args: CLIArgs) -> None:
+    """
+    Import the questions that were answered wrong from the review of a quiz.
+
+    The review is a text file: the questions with their options, the feedback
+    of the options and the answer that was given.  Only the questions that
+    were answered wrong are mistakes, and a question that the log holds
+    already is never written a second time.
+    """
+    print_header("📥 Import mistakes")
+    path = Path(getattr(args, "import_file", None) or "")
+    if not path.exists():
+        print(f"\n❌ File not found: {path}")
+        return
+    settings = load_settings()
+    level = cast(str, settings.get("level", "L1"))
+    try:
+        report = import_review(
+            path,
+            subject=getattr(args, "subject", None) or "",
+            module=getattr(args, "module", None) or "",
+            level=level,
+        )
+    except (FileNotFoundError, ValueError) as error:
+        print(f"\n❌ Import failed: {error}")
+        return
+    print()
+    print(format_report(report))
+    print(f"\n✅ {report.imported_count} mistake(s) imported.")
+
+
 def cmd_mistake(args: CLIArgs) -> None:
     """
     Log and view mistakes.
     With -a/--add, interactively log a new mistake.
     With -b/--browse, pick a subject and a module and show its questions.
+    With --import, import the questions of the review of a quiz.
     Without flags, show recent mistakes and the summary by subject and module.
     """
     analyzer = MistakeAnalyzer()
+
+    if getattr(args, "import_file", None) is not None:
+        cmd_mistake_import(args)
+        return
 
     if args.add:
         curriculum = Curriculum()
@@ -441,7 +483,7 @@ def cmd_mistake(args: CLIArgs) -> None:
         return
 
     if args.browse:
-        analyzer.browse_mistakes()
+        analyzer.browse_mistakes(show_wrong=getattr(args, "show_wrong", False))
         return
 
     if args.export is not None:
@@ -715,6 +757,7 @@ Examples:
   cfa-prep mistake -a                    Log a mistake
   cfa-prep mistake -b                    Browse the questions by subject and module
   cfa-prep mistake --undo                Remove the mistake that was logged last
+  cfa-prep mistake --import review.txt   Import the wrong answers of a quiz review
   cfa-prep recap                         View progress
   cfa-prep recap --update                Update progress
   cfa-prep recap --remove                Remove progress entries
@@ -757,6 +800,18 @@ Data root (default ~/.cfa-prep) can be set via:
                               help="show the questions that are logged twice")
     _ = p_mistake.add_argument("--undo", action="store_true",
                               help="remove the mistake that was logged last")
+    _ = p_mistake.add_argument("--show-wrong", action="store_true",
+                              help="show the answer that was given wrong next to the"
+                                   + " correct one")
+    _ = p_mistake.add_argument("--import", dest="import_file", metavar="FILE",
+                              help="import the questions that were answered wrong"
+                                   + " from the review of a quiz (a text file)")
+    _ = p_mistake.add_argument("--subject", default=None,
+                              help="subject of the imported questions"
+                                   + " (default: the one of the curriculum)")
+    _ = p_mistake.add_argument("--module", default=None,
+                              help="module of the imported questions"
+                                   + " (default: the one of the file)")
 
     # search command
     p_search = subparsers.add_parser("search", help="Search your curriculum, flashcards and mistakes")
@@ -767,6 +822,9 @@ Data root (default ~/.cfa-prep) can be set via:
                               help="maximum number of results per source (default 10)")
     _ = p_search.add_argument("--detail", type=int, default=None, metavar="N",
                               help="show the original data of the result N and stop")
+    _ = p_search.add_argument("--show-wrong", action="store_true",
+                              help="show the answer that was given wrong next to the"
+                                   + " correct one")
 
     # quiz command
     p_quiz = subparsers.add_parser("quiz", help="Start quizzing (uses the configured level)")

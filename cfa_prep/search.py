@@ -297,7 +297,7 @@ def search_all(
     }
 
 
-def print_hit_record(record: HitRecord) -> None:
+def print_hit_record(record: HitRecord, show_wrong: bool = False) -> None:
     """
     Print the original entry a hit came from, in full.
 
@@ -307,11 +307,12 @@ def print_hit_record(record: HitRecord) -> None:
 
     A mistake is shown by the mistake browser, so a hit and the browser show
     the very same thing.  Like the browser, only the correct answer is marked:
-    the question is read again, not the old mistake.
+    the question is read again, not the old mistake.  With show_wrong the
+    answer that was given wrong is shown as well.
     """
     mistake = record.get("mistake")
     if mistake is not None:
-        MistakeAnalyzer().print_mistake(mistake, show_wrong=False)
+        MistakeAnalyzer().print_mistake(mistake, show_wrong=show_wrong)
         return
 
     rule = "─" * 60

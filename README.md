@@ -114,6 +114,8 @@ cfa-prep search FCFE
 | `mistake --merge-duplicates` | Merge the questions that are logged twice into one row | `cfa-prep mistake --merge-duplicates` |
 | `mistake --check-duplicates` | Show the questions that are logged twice (changes nothing) | `cfa-prep mistake --check-duplicates` |
 | `mistake --undo` | Remove the mistake that was logged last | `cfa-prep mistake --undo` |
+| `mistake -b --show-wrong` | Browse the questions and show the answer that was given wrong | `cfa-prep mistake -b --show-wrong` |
+| `mistake --import <file>` | Import the questions that were answered wrong from the review of a quiz | `cfa-prep mistake --import review.txt` |
 | `recap`                      | View study progress          | `cfa-prep recap`                               |
 | `recap --update`             | Update study progress        | `cfa-prep recap --update`                      |
 | `recap --remove`             | Remove progress entries      | `cfa-prep recap --remove`                      |
@@ -538,11 +540,62 @@ cfa-prep mistake --undo
 
 The question that was logged last is removed, and it is shown before it goes.
 
+### Importing the wrong answers of a quiz
+
+The review of a practice quiz — the page that shows every question with its options, the
+feedback of the options and the answer you gave — can be saved as a text file and
+imported:
+
+```bash
+cfa-prep mistake --import temp.txt
+```
+
+Only the questions that were **answered wrong** are mistakes, so only those are written
+into the log. For every one of them the log holds:
+
+| Part of the record | Where it comes from |
+| --- | --- |
+| the question | the text in front of the options (the table of a question is kept apart and shown aligned again) |
+| the options | the three options of the quiz, in the order A, B, C |
+| the correct answer | the option the marker `Correct answer:` introduces |
+| the wrong answer | the option the marker `Incorrect answer:` introduces — the one you chose |
+| the explanation | the feedback of the correct answer, without the `Correct because` of the source |
+
+The **subject and the module** are taken from the file itself (the topic and the module
+line at its head) and the subject is looked up in the curriculum. When the curriculum does
+not know the module, name them yourself:
+
+```bash
+cfa-prep mistake --import temp.txt --subject "Ethical and Professional Standards" \
+                                  --module "Module 3: Guidance for Standards I–VII"
+```
+
+A question that the log holds already is **never written a second time**: the options
+decide (two questions may share a text but not their options), and the text is compared
+without the bullets and the closing punctuation — a question that was logged with a `*`
+instead of a `•` is recognised as the same one. The import says what it did:
+
+```
+89 question(s) in the file, 89 answered wrong, 39 imported, 50 already in the log
+  subject : Ethical and Professional Standards | Module 3: Guidance for Standards I–VII | L1
+```
+
 ### Browsing your questions
 
 `cfa-prep mistake -b` (alias `cfa-prep mis -b`) lets you pick the **subject and the
 module** and then shows every question of that module in full — the question, its
 table, the options, the **answer** (`Answer: B`) and the explanation.
+
+While browsing, the answer that **you gave** is left out: the point is to read the
+question again, not to look at the old mistake. With `--show-wrong` it is shown as
+well, so the trap that was taken comes back into sight:
+
+```
+    Answer: B
+    Your answer: A
+```
+
+The same flag works for a search (`cfa-prep search FCFE --show-wrong`).
 
 Only the subjects and modules that have questions are listed, in **curriculum order**,
 and each of them shows how many questions it holds:
@@ -815,6 +868,7 @@ cfa-prep-cli/
 │   ├── quiz_engine.py           # Quiz engine
 │   ├── quiz_stats.py            # Quiz statistics, spaced-repetition scheduling, smart selection
 │   ├── mistake_analyzer.py      # Mistake analyzer
+│   ├── import_mistakes.py       # Import of the wrong answers of a quiz review
 │   ├── progress_tracker.py      # Progress tracking
 │   ├── flashcard_generator.py   # Manual flashcard management
 │   ├── images.py                # Image attachment: copy the picture into the data root, open it in the viewer
@@ -828,6 +882,7 @@ cfa-prep-cli/
     ├── test_config.py           # Settings and the data root (home.env)
     ├── test_curriculum.py       # Curriculum seed/load and normalization
     ├── test_mistake_analyzer.py # Mistake log, browsing, Ctrl+C, tables
+    ├── test_import_mistakes.py  # Import of a quiz review into the mistake log
     ├── test_quiz.py             # Quiz engine, replay, stats
     ├── test_search.py           # Unified search
     ├── test_flashcard.py        # Flashcards and review

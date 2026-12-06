@@ -963,6 +963,48 @@ def test_print_mistake_hides_the_wrong_answer():
             _ = os.environ.pop("CFA_PREP_HOME", None)
 
 
+def test_browse_can_show_the_wrong_answer():
+    """Test that the browse view can show the answer that was given wrong"""
+    import io
+    import tempfile
+    from contextlib import redirect_stdout
+
+    from cfa_prep.mistake_analyzer import MistakeAnalyzer
+
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ["CFA_PREP_HOME"] = tmp
+        try:
+            analyzer = MistakeAnalyzer()
+            _ = analyzer.add_mistake(
+                subject="Economics",
+                question="What is the impact of a tariff on the domestic price?",
+                wrong_answer="4.2%",
+                correct_answer="4.0%",
+                explanation="",
+                module_name="Module 2: Policy",
+            )
+
+            # The browse view shows the wrong answer when the reader asks for it
+            buffer = io.StringIO()
+            with redirect_stdout(buffer):
+                analyzer.print_module_mistakes(
+                    "Economics", "Module 2: Policy", show_wrong=True
+                )
+            output = buffer.getvalue()
+            assert "Your answer: 4.2%" in output, output
+            assert "Answer: 4.0%" in output, output
+
+            # and keeps it away when it does not
+            buffer = io.StringIO()
+            with redirect_stdout(buffer):
+                analyzer.print_module_mistakes("Economics", "Module 2: Policy")
+            output = buffer.getvalue()
+            assert "Your answer" not in output, output
+            print("  ✅ The browse view can show the answer that was given wrong")
+        finally:
+            _ = os.environ.pop("CFA_PREP_HOME", None)
+
+
 def test_ctrl_c_exits_gracefully():
     """Test that Ctrl+C ends a command without a traceback"""
     import io
