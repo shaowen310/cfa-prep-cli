@@ -915,7 +915,7 @@ def test_mistake_browse():
             assert "Answer: A" in output, output
             assert "Answer: C" in output, output
             # While browsing, the answer that was chosen is not shown
-            assert "Your answer" not in output, output
+            assert "Your last wrong answer" not in output, output
             print("  ✅ The questions of a module can be browsed by subject and module")
         finally:
             _ = os.environ.pop("CFA_PREP_HOME", None)
@@ -948,7 +948,7 @@ def test_print_mistake_hides_the_wrong_answer():
             buffer = io.StringIO()
             with redirect_stdout(buffer):
                 analyzer.print_mistake(record)
-            assert "Your answer: 4.2%" in buffer.getvalue(), buffer.getvalue()
+            assert "Your last wrong answer: 4.2%" in buffer.getvalue(), buffer.getvalue()
             assert "Answer: 4.0%" in buffer.getvalue(), buffer.getvalue()
 
             # The browse view shows the correct answer only
@@ -956,7 +956,7 @@ def test_print_mistake_hides_the_wrong_answer():
             with redirect_stdout(buffer):
                 analyzer.print_mistake(record, show_wrong=False)
             output = buffer.getvalue()
-            assert "Your answer" not in output, output
+            assert "Your last wrong answer" not in output, output
             assert "Answer: 4.0%" in output, output
             print("  ✅ The browse view shows the correct answer only")
         finally:
@@ -991,7 +991,7 @@ def test_browse_can_show_the_wrong_answer():
                     "Economics", "Module 2: Policy", show_wrong=True
                 )
             output = buffer.getvalue()
-            assert "Your answer: 4.2%" in output, output
+            assert "Your last wrong answer: 4.2%" in output, output
             assert "Answer: 4.0%" in output, output
 
             # and keeps it away when it does not
@@ -999,8 +999,43 @@ def test_browse_can_show_the_wrong_answer():
             with redirect_stdout(buffer):
                 analyzer.print_module_mistakes("Economics", "Module 2: Policy")
             output = buffer.getvalue()
-            assert "Your answer" not in output, output
+            assert "Your last wrong answer" not in output, output
             print("  ✅ The browse view can show the answer that was given wrong")
+        finally:
+            _ = os.environ.pop("CFA_PREP_HOME", None)
+
+
+def test_wrong_answers_before_are_shown_latest_first():
+    """Test that the wrong answers of the earlier attempts run from the back"""
+    import io
+    import tempfile
+    from contextlib import redirect_stdout
+
+    from cfa_prep.mistake_analyzer import MistakeAnalyzer
+
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ["CFA_PREP_HOME"] = tmp
+        try:
+            analyzer = MistakeAnalyzer()
+            for wrong in ("A", "B", "C"):
+                _ = analyzer.add_mistake(
+                    subject="Economics",
+                    question="Which one is right?",
+                    wrong_answer=wrong,
+                    correct_answer="D",
+                    explanation="",
+                    module_name="Module 2: Policy",
+                )
+
+            buffer = io.StringIO()
+            with redirect_stdout(buffer):
+                analyzer.print_mistake(analyzer.all_mistakes()[-1], show_wrong=True)
+            output = buffer.getvalue()
+            # The last attempt is named on its own line
+            assert "Your last wrong answer: C" in output, output
+            # the ones before it run from the back: the latest of them first
+            assert "Wrong answers before: B, A" in output, output
+            print("  ✅ The wrong answers of the earlier attempts run from the back")
         finally:
             _ = os.environ.pop("CFA_PREP_HOME", None)
 

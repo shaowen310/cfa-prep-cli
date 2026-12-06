@@ -685,6 +685,10 @@ class MistakeAnalyzer:
         The answer is named on its own line ("Answer: B"), so the options stay
         clean.  With show_wrong=False the answer that was chosen is left out,
         so the browse view does not point at the old mistake.
+
+        With show_wrong the answer of the last attempt is shown next to the
+        correct one ("Your last wrong answer: C"); the answers of the attempts
+        before that are listed under it.
         """
         rule = "─" * 60
         subject = record.get("subject", "")
@@ -714,14 +718,17 @@ class MistakeAnalyzer:
             print(f"\n    Answer: {self._option_letter(options, correct)}")
             if show_wrong and history:
                 # The last one is the answer of the last attempt
-                print(f"    Your answer: {self._option_letter(options, history[-1])}")
+                print(
+                    f"    Your last wrong answer: {self._option_letter(options, history[-1])}"
+                )
         else:
             print(f"\n    Answer: {correct}")
             if show_wrong and history:
-                print(f"    Your answer: {history[-1]}")
+                print(f"    Your last wrong answer: {history[-1]}")
         if show_wrong and len(history) > 1:
-            # The answers that were given wrong before, so the pattern shows
-            print(f"    Wrong answers so far: {', '.join(history[:-1])}")
+            # The answers that were given wrong before the last attempt, the
+            # latest of them first, so the pattern shows from the back
+            print(f"    Wrong answers before: {', '.join(reversed(history[:-1]))}")
         if record.get("explanation"):
             print(f"\n  💡 {record['explanation']}")
         print(rule)

@@ -592,8 +592,12 @@ well, so the trap that was taken comes back into sight:
 
 ```
     Answer: B
-    Your answer: A
+    Your last wrong answer: A
 ```
+
+`Your last wrong answer` is the answer of your **most recent attempt**; when the question
+was logged more than once, the wrong answers of the attempts before that are listed
+under it as `Wrong answers before:` — the latest of them first.
 
 The same flag works for a search (`cfa-prep search FCFE --show-wrong`).
 

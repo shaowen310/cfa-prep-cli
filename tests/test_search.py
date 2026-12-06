@@ -158,7 +158,7 @@ def test_search_hits_keep_the_original_data():
             assert "Answer: A" in output, output
             assert "Aggregate demand falls below potential output." in output, output
             # Like the mistake browser, the old wrong answer is not shown
-            assert "Your answer" not in output, output
+            assert "Your last wrong answer" not in output, output
 
             buffer = io.StringIO()
             with redirect_stdout(buffer):
