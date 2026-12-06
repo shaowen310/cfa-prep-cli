@@ -24,6 +24,15 @@ from .utils import (
 DB_NAME = "mistakes.db"
 MAX_WRONG_ANSWERS = 5  # how many wrong answers of a question are kept
 
+# The letters of the options, in the order they are shown
+OPTION_LETTERS = "ABC"
+
+# The answers of a question are stored as the letter of the option they are
+# ("@B"), so the text of an option is not written twice: the row holds it in
+# the options already.  A free answer that is not one of the options is stored
+# as it is.
+ANSWER_PREFIX = "@"
+
 # The order of the newest records: the date of the last attempt first, the date
 # of the first one when there is none.  The list of the recent mistakes and the
 # question that was logged last are written the same way.
@@ -187,6 +196,35 @@ def _table_of(row: sqlite3.Row, column: str) -> Table | None:
     return cast(Table, json.loads(raw))
 
 
+def _answer_letter(options: list[str], answer: str) -> str:
+    """
+    The way an answer is stored: the letter of the option it is ("@B"), or the
+    answer itself when it is a free text that is not one of the options.
+
+    The text of an option is in the row already, so the answer does not have to
+    carry it a second time.
+    """
+    if not answer:
+        return ""
+    key = stem_key(answer)
+    for letter, option in zip(OPTION_LETTERS, options):
+        if stem_key(option) == key:
+            return ANSWER_PREFIX + letter
+    return answer
+
+
+def _answer_text(options: list[str], stored: str) -> str:
+    """
+    The answer of a row: the text of the option the letter stands for, or the
+    stored text itself when the answer is a free text.
+    """
+    if len(stored) == len(ANSWER_PREFIX) + 1 and stored.startswith(ANSWER_PREFIX):
+        index = OPTION_LETTERS.find(stored[-1].upper())
+        if 0 <= index < len(options):
+            return options[index]
+    return stored
+
+
 def _ensure_schema(connection: sqlite3.Connection) -> None:
     """Create the table and its indexes."""
     _ = connection.executescript(SCHEMA)
@@ -215,6 +253,7 @@ class MistakeRecord(_MistakeRecordOptional):
 
 def _row_to_record(row: sqlite3.Row) -> MistakeRecord:
     """Build a mistake record from a database row."""
+    options = _texts(row, "options")
     record = MistakeRecord(
         date=_text(row, "date"),
         level=_text(row, "level"),
@@ -222,15 +261,19 @@ def _row_to_record(row: sqlite3.Row) -> MistakeRecord:
         module=_text(row, "module"),
         question=_text(row, "question"),
         question_id=_text(row, "question_id"),
-        options=_texts(row, "options"),
-        correct_answer=_text(row, "correct_answer"),
+        options=options,
+        # The answer is stored as the letter of the option; the record holds the
+        # text of the option, so everything that reads it works as before
+        correct_answer=_answer_text(options, _text(row, "correct_answer")),
         explanation=_text(row, "explanation"),
         attempts=_number(row, "attempts"),
     )
     last_date = _text(row, "last_date")
     if last_date:
         record["last_date"] = last_date
-    wrong_answers = _texts(row, "wrong_answers")
+    wrong_answers = [
+        _answer_text(options, answer) for answer in _texts(row, "wrong_answers")
+    ]
     if wrong_answers:
         record["wrong_answers"] = wrong_answers
     table = _table_of(row, "table_json")
@@ -242,6 +285,8 @@ def _row_to_record(row: sqlite3.Row) -> MistakeRecord:
 def _record_values(record: MistakeRecord) -> tuple[object, ...]:
     """Return the values of a record, in the order of the columns."""
     table = record.get("table")
+    options = list(record.get("options") or [])
+    wrong_answers = list(record.get("wrong_answers") or [])
     return (
         record.get("question_id", ""),
         record.get("date", ""),
@@ -253,10 +298,14 @@ def _record_values(record: MistakeRecord) -> tuple[object, ...]:
         record.get("question", ""),
         # The key is always derived from the question, never stored by hand
         stem_key(record.get("question", "")),
-        json.dumps(record.get("options") or [], ensure_ascii=False),
-        record.get("correct_answer", ""),
+        json.dumps(options, ensure_ascii=False),
+        # The answers are stored as the letter of their option
+        _answer_letter(options, record.get("correct_answer", "")),
         record.get("explanation", ""),
-        json.dumps(record.get("wrong_answers") or [], ensure_ascii=False),
+        json.dumps(
+            [_answer_letter(options, answer) for answer in wrong_answers],
+            ensure_ascii=False,
+        ),
         json.dumps(table, ensure_ascii=False) if table else None,
     )
 

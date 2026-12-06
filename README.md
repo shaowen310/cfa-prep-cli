@@ -426,6 +426,11 @@ new attempt is a single `INSERT … ON CONFLICT DO UPDATE` instead of reading an
 rewriting the whole file. Lookups (by subject and module, by question text) use indexes,
 so the browse view and the search only touch the rows they need.
 
+The answers are stored **compact**: an answer that is one of the options is written as the
+letter of that option (`@B`), because the text of the option is already in the row — it is
+not written a second time. An answer that is a free text (a number for instance) is kept
+as it is.
+
 To look at the log with your own tools — or to move it to another machine — export it as
 a readable JSON file:
 

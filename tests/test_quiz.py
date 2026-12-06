@@ -278,6 +278,133 @@ def test_quiz_stores_the_chosen_answer():
             _ = os.environ.pop("CFA_PREP_HOME", None)
 
 
+def test_the_quiz_stores_the_correct_option_when_the_options_are_shuffled():
+    """Test that the correct option is stored when the options are shuffled"""
+    import io
+    import json
+    import re
+    import sqlite3
+    import tempfile
+    from contextlib import redirect_stdout
+    from typing import cast
+
+    import cfa_prep.quiz_engine as qe
+    from cfa_prep.mistake_analyzer import MistakeAnalyzer
+
+    options = ["A tariff", "An import quota", "A voluntary export restraint"]
+    correct = options[1]
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ["CFA_PREP_HOME"] = tmp
+        buffer = io.StringIO()
+        answered: list[str] = []
+        original_read_input = qe.read_input
+
+        def answer_a_wrong_one(prompt: str = "") -> str:  # pyright: ignore[reportUnusedParameter]
+            """
+            Answer with an option that is not the correct one.
+
+            The options are read from what was printed, so the answer is right
+            for the order the options happen to be shown in.
+            """
+            shown: dict[str, str] = {}
+            for line in buffer.getvalue().splitlines():
+                found = re.match(r"^\s+([ABC])\. (.+)$", line)
+                if found:
+                    shown[found.group(1)] = found.group(2)
+            for letter, text in shown.items():
+                if text != correct:
+                    answered.append(letter)
+                    return letter
+            answered.append("A")
+            return "A"
+
+        qe.read_input = answer_a_wrong_one
+
+        try:
+            analyzer = MistakeAnalyzer()
+            _ = analyzer.add_mistake(
+                subject="Economics",
+                question="Which trade restriction costs the importing country most?",
+                wrong_answer=options[0],
+                correct_answer=correct,
+                explanation="",
+                module_name="Module 6: International Trade",
+                options=options,
+            )
+
+            engine = QuizEngine()
+            engine.randomize = True  # the options are shown in a random order
+            letters: set[str] = set()
+
+            for _run in range(12):
+                buffer = io.StringIO()
+                with redirect_stdout(buffer):
+                    items = engine._get_mistake_questions()  # pyright: ignore[reportPrivateUsage]
+                    assert len(items) == 1
+                    _ = engine._run_mistake_mcq(items[0])  # pyright: ignore[reportPrivateUsage]
+                printed = buffer.getvalue()
+                assert "❌ Incorrect. Correct answer:" in printed, printed
+
+                # The letter the quiz shows for the correct answer carries the
+                # text of the correct option, whatever the order is
+                reported = re.search(
+                    r"❌ Incorrect\. Correct answer: ([ABC])\. (.+)", printed
+                )
+                assert reported is not None, printed
+                assert reported.group(2) == correct, printed
+                letters.add(reported.group(1))
+
+                # The option that was chosen is the one that was shown under
+                # the letter that was answered
+                shown: dict[str, str] = {}
+                for line in printed.splitlines():
+                    found = re.match(r"^\s+([ABC])\. (.+)$", line)
+                    if found:
+                        shown[found.group(1)] = found.group(2)
+                chosen = shown[answered[-1]]
+                assert chosen != correct, "the correct option must not be the wrong one"
+
+                # The log keeps the correct option and the option that was
+                # chosen — never the letter of the shuffled order
+                logged = analyzer.all_mistakes()[-1]
+                assert logged.get("correct_answer") == correct, logged
+                history = list(logged.get("wrong_answers") or [])
+                assert history[-1] == chosen, logged
+                assert correct not in history, logged
+
+            # The correct option was not always at the same place
+            assert len(letters) > 1, "the options must really be shuffled"
+
+            # The file holds the letter of the option of its own row
+            conn = sqlite3.connect(Path(tmp) / "mistakes" / "mistakes.db")
+            try:
+                row = cast(
+                    tuple[str, str, str] | None,
+                    conn.execute(
+                        "SELECT options, correct_answer, wrong_answers FROM mistakes"
+                    ).fetchone(),
+                )
+            finally:
+                conn.close()
+            assert row is not None
+            stored_options = cast(list[str], json.loads(row[0]))
+            assert stored_options == options, row
+            assert row[1] == "@B", row
+
+            # Every answer of the file points to an option of its own row
+            stored_wrong = cast(list[str], json.loads(row[2]))
+            decoded = [
+                stored_options["ABC".index(answer[-1])] for answer in stored_wrong
+            ]
+            logged = analyzer.all_mistakes()[-1]
+            assert decoded == list(logged.get("wrong_answers") or []), row
+
+            print("  ✅ The quiz stores the correct option, also when the options are shuffled")
+        finally:
+            qe.read_input = original_read_input
+            _ = os.environ.pop("CFA_PREP_HOME", None)
+
+
 def test_quiz_stats_scheduling_and_selection():
     """Test the quiz statistics: scheduling, mastery discount and priority selection"""
     import tempfile

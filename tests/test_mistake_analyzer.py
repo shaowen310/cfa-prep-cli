@@ -1040,6 +1040,92 @@ def test_wrong_answers_before_are_shown_latest_first():
             _ = os.environ.pop("CFA_PREP_HOME", None)
 
 
+def _stored_answers(db: Path) -> tuple[str, str]:
+    """The answers of a log as they are stored in the file."""
+    import sqlite3
+    from typing import cast
+
+    conn = sqlite3.connect(db)
+    try:
+        row = cast(
+            tuple[str, str] | None,
+            conn.execute(
+                "SELECT correct_answer, wrong_answers FROM mistakes"
+            ).fetchone(),
+        )
+    finally:
+        conn.close()
+    assert row is not None
+    return (row[0], row[1])
+
+
+def test_the_answers_are_stored_as_the_letter_of_the_option():
+    """Test that the answers are stored compact and read back as the text"""
+    import tempfile
+    from pathlib import Path
+
+    from cfa_prep.mistake_analyzer import MistakeAnalyzer
+
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ["CFA_PREP_HOME"] = tmp
+        try:
+            analyzer = MistakeAnalyzer()
+            _ = analyzer.add_mistake(
+                subject="Economics",
+                question="Which trade restriction costs the importing country most?",
+                wrong_answer="A tariff",
+                correct_answer="An import quota",
+                explanation="",
+                module_name="Module 6: International Trade",
+                options=["A tariff", "An import quota", "A voluntary export restraint"],
+            )
+
+            # the record holds the text of the option
+            record = analyzer.all_mistakes()[-1]
+            assert record["correct_answer"] == "An import quota", record
+            assert record.get("wrong_answers") == ["A tariff"], record
+
+            # the file holds the letter of the option, not the text a second time
+            correct, wrong = _stored_answers(Path(tmp) / "mistakes" / "mistakes.db")
+            assert correct == "@B", correct
+            assert wrong == '["@A"]', wrong
+            print("  ✅ The answers are stored as the letter of their option")
+        finally:
+            _ = os.environ.pop("CFA_PREP_HOME", None)
+
+
+def test_a_free_answer_is_stored_as_it_is():
+    """Test that an answer that is not one of the options keeps its text"""
+    import tempfile
+    from pathlib import Path
+
+    from cfa_prep.mistake_analyzer import MistakeAnalyzer
+
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ["CFA_PREP_HOME"] = tmp
+        try:
+            analyzer = MistakeAnalyzer()
+            _ = analyzer.add_mistake(
+                subject="Economics",
+                question="What is the impact of a tariff on the domestic price?",
+                wrong_answer="4.2%",
+                correct_answer="4.0%",
+                explanation="",
+                module_name="Module 2: Policy",
+            )
+
+            record = analyzer.all_mistakes()[-1]
+            assert record["correct_answer"] == "4.0%", record
+            assert record.get("wrong_answers") == ["4.2%"], record
+
+            correct, wrong = _stored_answers(Path(tmp) / "mistakes" / "mistakes.db")
+            assert correct == "4.0%", correct
+            assert wrong == '["4.2%"]', wrong
+            print("  ✅ A free answer is stored as it is")
+        finally:
+            _ = os.environ.pop("CFA_PREP_HOME", None)
+
+
 def test_ctrl_c_exits_gracefully():
     """Test that Ctrl+C ends a command without a traceback"""
     import io
